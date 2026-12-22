@@ -1,0 +1,34 @@
+{
+  "name": "aiplan-tools",
+  "version": "0.1.0",
+  "description": "Open-source developer CLI tools from AIPlan.info: zero-dependency IndexNow sitemap submitter, real-time AI subscription & LLM API price CLI, and more.",
+  "type": "module",
+  "license": "MIT",
+  "homepage": "https://aiplan.info",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/tinyc-z/aiplan-tools.git"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "bin": {
+    "indexnow-submit": "./tools/indexnow-submit/index.mjs",
+    "aiplan-price": "./tools/aiplan-cli/index.mjs"
+  },
+  "scripts": {
+    "test": "node --test tests/tools.test.mjs",
+    "indexnow": "node tools/indexnow-submit/index.mjs",
+    "price": "node tools/aiplan-cli/index.mjs"
+  },
+  "keywords": [
+    "aiplan",
+    "indexnow",
+    "seo",
+    "geo",
+    "ai-pricing",
+    "llm-api",
+    "cli",
+    "developer-tools"
+  ]
+}
