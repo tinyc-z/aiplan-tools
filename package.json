@@ -1,7 +1,7 @@
 {
   "name": "aiplan-tools",
-  "version": "0.1.0",
-  "description": "Open-source developer CLI tools from AIPlan.info: zero-dependency IndexNow sitemap submitter, real-time AI subscription & LLM API price CLI, and more.",
+  "version": "0.2.0",
+  "description": "Open-source developer CLI tools from AIPlan.info: local zero-trust LLM API authenticity probe, zero-dependency IndexNow sitemap submitter, and real-time AI pricing CLI.",
   "type": "module",
   "license": "MIT",
   "homepage": "https://aiplan.info",
@@ -13,21 +13,26 @@
     "node": ">=20"
   },
   "bin": {
+    "llm-api-probe": "./tools/llm-api-probe/index.mjs",
     "indexnow-submit": "./tools/indexnow-submit/index.mjs",
     "aiplan-price": "./tools/aiplan-cli/index.mjs"
   },
   "scripts": {
     "test": "node --test tests/tools.test.mjs",
+    "probe": "node tools/llm-api-probe/index.mjs",
     "indexnow": "node tools/indexnow-submit/index.mjs",
     "price": "node tools/aiplan-cli/index.mjs"
   },
   "keywords": [
     "aiplan",
+    "llm-api",
+    "api-testing",
+    "openai",
+    "anthropic",
     "indexnow",
     "seo",
     "geo",
     "ai-pricing",
-    "llm-api",
     "cli",
     "developer-tools"
   ]

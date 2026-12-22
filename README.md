@@ -10,6 +10,7 @@ Every tool in this repository runs on standard Node.js >= 20 with **zero third-p
 
 | Tool | Description | Docs |
 | --- | --- | --- |
+| [`llm-api-probe`](./tools/llm-api-probe) | **Local zero-trust LLM API authenticity probe** (OpenAI & Anthropic protocols): measures TTFT, TPS, model-ID consistency, structured Tool Calling, and optional needle-in-a-haystack context without sending keys to any third-party server. | [README](./tools/llm-api-probe/README.md) |
 | [`indexnow-submit`](./tools/indexnow-submit) | Generic XML `sitemap.xml` -> [IndexNow](https://www.indexnow.org/) batch submitter with strict key/URL validation, bounded streaming reads, and `--dry-run`. | [README](./tools/indexnow-submit/README.md) |
 | [`aiplan-cli`](./tools/aiplan-cli) | Terminal lookup for live AI subscription prices, cheapest official regions, and 160+ official LLM API token rates via `aiplan.info/api/public/search`. | [README](./tools/aiplan-cli/README.md) |
 
@@ -19,27 +20,36 @@ Every tool in this repository runs on standard Node.js >= 20 with **zero third-p
 git clone https://github.com/tinyc-z/aiplan-tools.git
 cd aiplan-tools
 
-# Submit any sitemap to IndexNow (dry run)
+# 1. Probe an OpenAI- or Anthropic-compatible API locally (key never leaves your machine)
+OPENAI_API_KEY=sk-... node tools/llm-api-probe/index.mjs \
+  --base-url https://api.openai.com/v1 --model gpt-4o-mini
+
+# 2. Submit any sitemap to IndexNow (dry run)
 node tools/indexnow-submit/index.mjs \
   --sitemap https://example.com/sitemap.xml \
   --key my-indexnow-key-1234 \
   --dry-run
 
-# Look up live AI subscription & LLM API pricing
+# 3. Look up live AI subscription & LLM API pricing
 node tools/aiplan-cli/index.mjs "claude" --locale en --limit 5
 
 # Run built-in tests (Node.js >= 20)
 npm test
 ```
 
+## Screenshots
+
+![AIPlan.info Home](./docs/screenshots/aiplan-home.png)
+
 ## Roadmap
 
-- `tools/llm-api-probe` — Local CLI probe to test LLM API endpoints (TTFT, TPS, tool-calling, context window) without sending keys to any third-party server.
 - `skills/aiplan` — Standard Agent Skill integration wrapping AIPlan.info's public OpenAPI & `/llms.txt` endpoints.
+- Additional OpenAI/Anthropic probe presets (JSON Schema structured output, vision input check, multi-round caching ratio).
 
 ## Links
 
 - Website: https://aiplan.info
+- Online API Detector (Web): https://aiplan.info/en/detector
 - Public Search API: https://aiplan.info/api/public/search?q=claude&locale=en
 - Machine-readable Index: https://aiplan.info/llms.txt
 - Telegram: https://t.me/aiplan_info

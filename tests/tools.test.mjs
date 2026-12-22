@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import http from "node:http";
 import { describe, it } from "node:test";
 import {
   assertValidHttpUrl,
@@ -12,6 +13,13 @@ import {
   formatSearchResults,
   parseArgs as parsePriceArgs,
 } from "../tools/aiplan-cli/index.mjs";
+import {
+  checkModelMatch,
+  formatProbeReport,
+  parseArgs as parseProbeArgs,
+  resolveEndpoint,
+  runProbeSuite,
+} from "../tools/llm-api-probe/index.mjs";
 
 describe("indexnow-submit", () => {
   it("validates IndexNow keys strictly", () => {
@@ -146,5 +154,151 @@ describe("aiplan-cli", () => {
     const zh = formatSearchResults(sample, "zh");
     assert.match(zh, /AIPlan\.info 实时搜索/);
     assert.match(zh, /低至 2\.4 折/);
+  });
+});
+
+function startMockServer(handler) {
+  return new Promise((resolve) => {
+    const server = http.createServer(handler);
+    server.listen(0, "127.0.0.1", () => {
+      const addr = server.address();
+      resolve({
+        server,
+        url: `http://127.0.0.1:${addr.port}`,
+        close: () => new Promise((r) => server.close(r)),
+      });
+    });
+  });
+}
+
+describe("llm-api-probe", () => {
+  it("parses options, env fallbacks, and resolves endpoints", () => {
+    const openai = parseProbeArgs(
+      ["--base-url", "https://api.example.com/", "--model", "gpt-4o-mini"],
+      { OPENAI_API_KEY: "sk-test-123" },
+    );
+    assert.equal(openai.protocol, "openai");
+    assert.equal(openai.apiKey, "sk-test-123");
+    assert.equal(resolveEndpoint("https://api.example.com", "openai"), "https://api.example.com/v1/chat/completions");
+    assert.equal(resolveEndpoint("https://api.example.com/v1", "openai"), "https://api.example.com/v1/chat/completions");
+    assert.equal(resolveEndpoint("https://api.example.com", "anthropic"), "https://api.example.com/v1/messages");
+    assert.equal(resolveEndpoint("https://api.example.com/v1", "anthropic"), "https://api.example.com/v1/messages");
+
+    assert.throws(
+      () => parseProbeArgs(["--base-url", "https://api.example.com", "--model", "gpt-4o"], {}),
+      /Missing API key/,
+    );
+    assert.throws(
+      () => parseProbeArgs(["--base-url", "https://api.example.com", "--model", "m", "--protocol", "grpc"], { LLM_API_KEY: "k" }),
+      /Invalid --protocol/,
+    );
+  });
+
+  it("matches equivalent model IDs and flags mismatches", () => {
+    assert.equal(checkModelMatch("gpt-4o-mini", "openai/gpt-4o-mini-2024-07-18").status, "match");
+    assert.equal(checkModelMatch("claude-sonnet-4.6", "claude-sonnet-4-6-20260201").status, "match");
+    assert.equal(checkModelMatch("claude-sonnet-4-6", "gpt-4o-mini").status, "mismatch");
+    assert.equal(checkModelMatch("gpt-4o", null).status, "unknown");
+  });
+
+  it("passes full OpenAI probe suite (stream + tool_calls + haystack) against mock server", async () => {
+    const mock = await startMockServer(async (req, res) => {
+      const chunks = [];
+      for await (const c of req) chunks.push(c);
+      const body = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+
+      if (body.stream) {
+        res.writeHead(200, { "Content-Type": "text/event-stream" });
+        res.write(`data: ${JSON.stringify({ model: "gpt-4o-mini-2024-07-18", choices: [{ delta: { content: "TLS protects " } }] })}\n\n`);
+        res.write(`data: ${JSON.stringify({ model: "gpt-4o-mini-2024-07-18", choices: [{ delta: { content: "data in transit." } }], usage: { completion_tokens: 6 } })}\n\n`);
+        res.end("data: [DONE]\n\n");
+        return;
+      }
+
+      if (Array.isArray(body.tools)) {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(
+          JSON.stringify({
+            choices: [
+              {
+                message: {
+                  tool_calls: [
+                    { function: { name: "get_probe_status", arguments: JSON.stringify({ region: "us-east" }) } },
+                  ],
+                },
+              },
+            ],
+          }),
+        );
+        return;
+      }
+
+      const content = body.messages?.[0]?.content ?? "";
+      const m = content.match(/\[VERIFICATION_CODE: ([^\]]+)\]/);
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ choices: [{ message: { content: m ? m[1] : "MISSING" } }] }));
+    });
+
+    try {
+      const report = await runProbeSuite({
+        baseUrl: mock.url,
+        apiKey: "sk-secret-do-not-leak",
+        model: "gpt-4o-mini",
+        protocol: "openai",
+        toolCalling: true,
+        contextChars: 2000,
+        timeoutMs: 5000,
+      });
+      assert.equal(report.verdict, "PASS");
+      assert.equal(report.probes.length, 3);
+      assert.ok(report.probes.every((p) => p.status === "pass"));
+      const formatted = formatProbeReport(report);
+      assert.match(formatted, /Verdict: PASS/);
+      assert.ok(!formatted.includes("sk-secret-do-not-leak"));
+    } finally {
+      await mock.close();
+    }
+  });
+
+  it("detects Anthropic model mismatch as WARN while passing tool_use", async () => {
+    const mock = await startMockServer(async (req, res) => {
+      const chunks = [];
+      for await (const c of req) chunks.push(c);
+      const body = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+
+      if (body.stream) {
+        res.writeHead(200, { "Content-Type": "text/event-stream" });
+        res.write(`data: ${JSON.stringify({ type: "message_start", message: { model: "claude-3-5-haiku" } })}\n\n`);
+        res.write(`data: ${JSON.stringify({ type: "content_block_delta", delta: { type: "text_delta", text: "TLS secures traffic." } })}\n\n`);
+        res.write(`data: ${JSON.stringify({ type: "message_delta", usage: { output_tokens: 4 } })}\n\n`);
+        res.end(`data: ${JSON.stringify({ type: "message_stop" })}\n\n`);
+        return;
+      }
+
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(
+        JSON.stringify({
+          content: [{ type: "tool_use", name: "get_probe_status", input: { region: "us-east" } }],
+        }),
+      );
+    });
+
+    try {
+      const report = await runProbeSuite({
+        baseUrl: mock.url,
+        apiKey: "sk-ant-secret",
+        model: "claude-sonnet-4-6",
+        protocol: "anthropic",
+        toolCalling: true,
+        contextChars: 0,
+        timeoutMs: 5000,
+      });
+      assert.equal(report.verdict, "WARN");
+      assert.equal(report.probes[0].status, "warn");
+      assert.equal(report.probes[1].status, "pass");
+      assert.match(report.probes[0].message, /Model mismatch/);
+    } finally {
+      await mock.close();
+    }
   });
 });
