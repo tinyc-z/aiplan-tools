@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -6,9 +7,65 @@ export const DEFAULT_API_BASE = "https://aiplan.info";
 const DEFAULT_LIMIT = 10;
 const MAX_LIMIT = 30;
 const DEFAULT_TIMEOUT_MS = 15_000;
+const MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
+
+function readToolVersion() {
+  try {
+    const raw = fs.readFileSync(new URL("../../package.json", import.meta.url), "utf8");
+    const parsed = JSON.parse(raw);
+    return typeof parsed?.version === "string" && parsed.version.trim() ? parsed.version.trim() : "0.3.0";
+  } catch {
+    return "0.3.0";
+  }
+}
+
+export const TOOL_VERSION = readToolVersion();
+
+export function formatError(err) {
+  const base = err instanceof Error ? err.message : String(err);
+  const cause = err && typeof err === "object" ? err.cause : undefined;
+  const causePart =
+    cause && typeof cause === "object"
+      ? (cause.code || cause.message || "")
+      : typeof cause === "string"
+        ? cause
+        : "";
+  return causePart && !base.includes(String(causePart)) ? `${base} (${causePart})` : base;
+}
+
+export async function readBoundedText(response, maxBytes = MAX_RESPONSE_BYTES) {
+  if (!response.body) {
+    const text = await response.text();
+    if (Buffer.byteLength(text, "utf8") > maxBytes) {
+      throw new Error(`Response body exceeded ${maxBytes} bytes limit.`);
+    }
+    return text;
+  }
+
+  const reader = response.body.getReader();
+  const chunks = [];
+  let total = 0;
+
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => {});
+        throw new Error(`Response body exceeded ${maxBytes} bytes limit.`);
+      }
+      chunks.push(Buffer.from(value));
+    }
+  } finally {
+    reader.releaseLock();
+  }
+
+  return Buffer.concat(chunks).toString("utf8");
+}
 
 function printHelp() {
-  console.log(`aiplan-price — Query live AI subscription & LLM API pricing from AIPlan.info
+  console.log(`aiplan-price v${TOOL_VERSION} — Query live AI subscription & LLM API pricing from AIPlan.info
 
 Usage:
   node tools/aiplan-cli/index.mjs <query> [options]
@@ -18,6 +75,7 @@ Options:
   --limit <1..30>    Max results per section (default: ${DEFAULT_LIMIT})
   --json             Print raw JSON response
   --base-url <url>   Override API base URL (default: ${DEFAULT_API_BASE})
+  -v, --version      Show version number
   -h, --help         Show this help text
 
 Examples:
@@ -33,13 +91,17 @@ function readFlagValue(argv, index, inlineValue, flagName) {
     if (!trimmed) throw new Error(`Option ${flagName} requires a non-empty value.`);
     return { value: trimmed, nextIndex: index };
   }
-  const next = argv[index + 1]?.trim();
-  if (!next) throw new Error(`Option ${flagName} requires a non-empty value.`);
+  const nextRaw = argv[index + 1];
+  const next = nextRaw?.trim();
+  if (!next || next.startsWith("-")) {
+    throw new Error(`Option ${flagName} requires a value (got "${nextRaw ?? ""}"). Use ${flagName}=<value> if the value starts with "-".`);
+  }
   return { value: next, nextIndex: index + 1 };
 }
 
 export function parseArgs(argv) {
   let help = false;
+  let version = false;
   let json = false;
   let locale = "en";
   let limit = DEFAULT_LIMIT;
@@ -50,6 +112,8 @@ export function parseArgs(argv) {
     const arg = argv[i];
     if (arg === "-h" || arg === "--help") {
       help = true;
+    } else if (arg === "-v" || arg === "--version") {
+      version = true;
     } else if (arg === "--json") {
       json = true;
     } else if (arg === "--locale" || arg?.startsWith("--locale=")) {
@@ -76,7 +140,7 @@ export function parseArgs(argv) {
       if (u.protocol !== "http:" && u.protocol !== "https:") {
         throw new Error(`Invalid --base-url protocol "${u.protocol}": only http: and https: are allowed.`);
       }
-      baseUrl = u.origin;
+      baseUrl = parsed.value.trim().replace(/\/+$/, "");
       i = parsed.nextIndex;
     } else if (arg?.startsWith("-")) {
       throw new Error(`Unknown option: ${arg}`);
@@ -87,6 +151,7 @@ export function parseArgs(argv) {
 
   return {
     help,
+    version,
     json,
     locale,
     limit,
@@ -96,11 +161,35 @@ export function parseArgs(argv) {
 }
 
 export function buildSearchUrl({ baseUrl = DEFAULT_API_BASE, query, locale = "en", limit = DEFAULT_LIMIT }) {
-  const url = new URL("/api/public/search", baseUrl);
+  const cleanBase = String(baseUrl || DEFAULT_API_BASE).trim().replace(/\/+$/, "");
+  const target = cleanBase.endsWith("/api/public/search")
+    ? cleanBase
+    : `${cleanBase}/api/public/search`;
+  const url = new URL(target);
   url.searchParams.set("q", query);
   url.searchParams.set("locale", locale);
   url.searchParams.set("limit", String(limit));
   return url.toString();
+}
+
+function fmtMoney(val, symbol = "$") {
+  if (val === null || val === undefined || val === "") return "-";
+  const n = Number(val);
+  if (!Number.isFinite(n)) return "-";
+  return `${symbol}${val}`;
+}
+
+function fmtCtx(val) {
+  if (val === null || val === undefined || val === "") return "-";
+  const n = Number(val);
+  if (!Number.isFinite(n) || n <= 0) return "-";
+  return `${Math.round(n / 1000)}K`;
+}
+
+function fmtText(val, fallback = "-") {
+  if (val === null || val === undefined) return fallback;
+  const s = String(val).trim();
+  return s || fallback;
 }
 
 export function formatSearchResults(data, locale = "en") {
@@ -121,36 +210,35 @@ export function formatSearchResults(data, locale = "en") {
     for (const s of subs) {
       const parts = [
         isZh
-          ? `官方 $${s.officialMonthlyUsd}/月 (¥${s.officialMonthlyCny})`
-          : `Official $${s.officialMonthlyUsd}/mo`,
+          ? `官方 ${fmtMoney(s?.officialMonthlyUsd, "$")}/月 (${fmtMoney(s?.officialMonthlyCny, "¥")})`
+          : `Official ${fmtMoney(s?.officialMonthlyUsd, "$")}/mo`,
       ];
-      if (s.lowestInStock) {
+      if (s?.lowestInStock) {
         parts.push(
           isZh
-            ? `最低 $${s.lowestInStock.monthlyEquivalentUsd}/月 (¥${s.lowestInStock.monthlyEquivalentCny}, ${s.lowestInStock.vendorName})`
-            : `Lowest $${s.lowestInStock.monthlyEquivalentUsd}/mo (${s.lowestInStock.vendorName})`,
+            ? `最低 ${fmtMoney(s.lowestInStock.monthlyEquivalentUsd, "$")}/月 (${fmtMoney(s.lowestInStock.monthlyEquivalentCny, "¥")}, ${fmtText(s.lowestInStock.vendorName)})`
+            : `Lowest ${fmtMoney(s.lowestInStock.monthlyEquivalentUsd, "$")}/mo (${fmtText(s.lowestInStock.vendorName)})`,
         );
       } else {
         parts.push(isZh ? "暂无现货" : "Out of stock");
       }
-      if (s.cheapestRegion) {
+      if (s?.cheapestRegion) {
         parts.push(
           isZh
-            ? `最低区 ${s.cheapestRegion.countryCode} $${s.cheapestRegion.usdMonthlyPrice}/月`
-            : `Lowest region ${s.cheapestRegion.countryCode} $${s.cheapestRegion.usdMonthlyPrice}/mo`,
+            ? `最低区 ${fmtText(s.cheapestRegion.countryCode)} ${fmtMoney(s.cheapestRegion.usdMonthlyPrice, "$")}/月`
+            : `Lowest region ${fmtText(s.cheapestRegion.countryCode)} ${fmtMoney(s.cheapestRegion.usdMonthlyPrice, "$")}/mo`,
         );
       }
-      lines.push(`- ${s.name}: ${parts.join(" | ")}`);
-      if (s.url) lines.push(`  ${s.url}`);
+      lines.push(`- ${fmtText(s?.name)}: ${parts.join(" | ")}`);
+      if (s?.url) lines.push(`  ${s.url}`);
     }
   }
 
   if (models.length > 0) {
     lines.push("", isZh ? "[官方 LLM API 单价 (每 1M Tokens)]" : "[Official LLM API Rates (per 1M Tokens)]");
     for (const m of models) {
-      const ctx = m.contextWindow ? `${Math.round(Number(m.contextWindow) / 1000)}K` : "-";
       lines.push(
-        `- ${m.displayName} (${m.modelId}): In $${m.inputUsdPer1m} | Out $${m.outputUsdPer1m} | Ctx ${ctx}`,
+        `- ${fmtText(m?.displayName)} (${fmtText(m?.modelId)}): In ${fmtMoney(m?.inputUsdPer1m, "$")} | Out ${fmtMoney(m?.outputUsdPer1m, "$")} | Ctx ${fmtCtx(m?.contextWindow)}`,
       );
     }
   }
@@ -159,14 +247,14 @@ export function formatSearchResults(data, locale = "en") {
     lines.push("", isZh ? "[相关商家 / API 中转]" : "[Vendors / API Relays]");
     for (const v of vendors) {
       const ratio =
-        typeof v.bestRelayDiscountRatio === "number"
+        typeof v?.bestRelayDiscountRatio === "number" && Number.isFinite(v.bestRelayDiscountRatio)
           ? isZh
             ? `低至 ${(v.bestRelayDiscountRatio * 10).toFixed(1)} 折`
             : `as low as ${Math.round(v.bestRelayDiscountRatio * 100)}% of official`
           : isZh
-            ? `风险 ${v.riskLevel}`
-            : `risk ${v.riskLevel}`;
-      lines.push(`- ${v.name}: ${ratio}${v.url ? ` (${v.url})` : ""}`);
+            ? `风险 ${fmtText(v?.riskLevel)}`
+            : `risk ${fmtText(v?.riskLevel)}`;
+      lines.push(`- ${fmtText(v?.name)}: ${ratio}${v?.url ? ` (${v.url})` : ""}`);
     }
   }
 
@@ -180,6 +268,10 @@ export function formatSearchResults(data, locale = "en") {
 
 async function main() {
   const args = parseArgs(process.argv.slice(2));
+  if (args.version) {
+    console.log(TOOL_VERSION);
+    return;
+  }
   if (args.help) {
     printHelp();
     return;
@@ -197,7 +289,8 @@ async function main() {
     await res.body?.cancel().catch(() => {});
     throw new Error(`AIPlan.info API returned HTTP ${res.status}`);
   }
-  const data = await res.json();
+  const raw = await readBoundedText(res, MAX_RESPONSE_BYTES);
+  const data = JSON.parse(raw);
   if (args.json) {
     console.log(JSON.stringify(data, null, 2));
   } else {
@@ -205,14 +298,23 @@ async function main() {
   }
 }
 
+function resolveRealPath(p) {
+  const resolved = path.resolve(p);
+  try {
+    return fs.realpathSync(resolved);
+  } catch {
+    return resolved;
+  }
+}
+
 function isDirectCliRun() {
   if (!process.argv[1]) return false;
-  return path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url));
+  return resolveRealPath(process.argv[1]) === resolveRealPath(fileURLToPath(import.meta.url));
 }
 
 if (isDirectCliRun()) {
   main().catch((err) => {
-    console.error(`[aiplan-price] Error: ${err instanceof Error ? err.message : String(err)}`);
+    console.error(`[aiplan-price] Error: ${formatError(err)}`);
     process.exitCode = 1;
   });
 }

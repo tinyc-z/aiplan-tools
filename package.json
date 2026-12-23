@@ -1,6 +1,6 @@
 {
   "name": "aiplan-tools",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Open-source developer CLI tools from AIPlan.info: local zero-trust LLM API authenticity probe, zero-dependency IndexNow sitemap submitter, and real-time AI pricing CLI.",
   "type": "module",
   "license": "MIT",
@@ -17,6 +17,12 @@
     "indexnow-submit": "./tools/indexnow-submit/index.mjs",
     "aiplan-price": "./tools/aiplan-cli/index.mjs"
   },
+  "files": [
+    "tools/",
+    "README.md",
+    "README.zh-CN.md",
+    "LICENSE"
+  ],
   "scripts": {
     "test": "node --test tests/tools.test.mjs",
     "probe": "node tools/llm-api-probe/index.mjs",

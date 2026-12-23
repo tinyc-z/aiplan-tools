@@ -14,8 +14,8 @@
 
 | 工具 | 说明 | 文档 |
 | --- | --- | --- |
-| [`llm-api-probe`](./tools/llm-api-probe) | **本地直连 LLM API 防掺假检测 CLI**（支持 OpenAI 与 Anthropic 协议）：实测 TTFT、TPS、模型身份一致性、结构化 Tool Calling 与可选大海捞针长上下文，**API Key 全程不经过任何第三方服务器**。 | [README](./tools/llm-api-probe/README.md) |
-| [`indexnow-submit`](./tools/indexnow-submit) | 通用 XML `sitemap.xml` -> [IndexNow](https://www.indexnow.org/) 批量实时提交工具，内置密钥/URL 严格校验、流式响应体上限与 `--dry-run`。 | [README](./tools/indexnow-submit/README.md) |
+| [`llm-api-probe`](./tools/llm-api-probe) | **本地直连 LLM API 防掺假检测 CLI**（支持 OpenAI 与 Anthropic 协议）：实测 TTFT、TPS、假流式/缓冲突发检测、模型身份一致性、结构化 Tool Calling（含推理模型与 `tool_choice` 自动降级）与高熵大海捞针长上下文；**官方 Env Key 仅允许发往官方域名，防误发第三方中转**。 | [README](./tools/llm-api-probe/README.md) |
+| [`indexnow-submit`](./tools/indexnow-submit) | 通用 XML `sitemap.xml` / `.xml.gz` / `<sitemapindex>` -> [IndexNow](https://www.indexnow.org/) 批量实时提交工具，支持 301 重定向 host、CDATA/注释/实体解码、同源 `keyLocation` 校验、429/5xx 重试、流式响应上限与 `--dry-run`。 | [README](./tools/indexnow-submit/README.md) |
 | [`aiplan-cli`](./tools/aiplan-cli) | 命令行实时查询 ChatGPT / Claude / Cursor / Gemini 订阅低价、全球官方地区价与 160+ 款官方 LLM API 单价。 | [README](./tools/aiplan-cli/README.md) |
 
 ## 快速开始
@@ -24,11 +24,14 @@
 git clone https://github.com/tinyc-z/aiplan-tools.git
 cd aiplan-tools
 
-# 1. 本地直连检测 LLM API（Key 仅发往目标端点，不经任何第三方）
-OPENAI_API_KEY=sk-... node tools/llm-api-probe/index.mjs \
-  --base-url https://api.openai.com/v1 --model gpt-4o-mini
+# 1. 使用内置预设检测官方端点（Key 全程不经过任何第三方）
+OPENAI_API_KEY=sk-... node tools/llm-api-probe/index.mjs --preset openai --model gpt-4o-mini
 
-# 2. IndexNow 批量提交（先 dry-run 预览）
+# 第三方中转：不会自动发送 OPENAI_API_KEY / ANTHROPIC_API_KEY，需显式传入 LLM_API_KEY 或 --api-key
+LLM_API_KEY=sk-... node tools/llm-api-probe/index.mjs \
+  --base-url https://relay.example.com/v1 --model gpt-4o-mini --strict
+
+# 2. IndexNow 批量提交（支持 <sitemapindex> 与 .xml.gz，先 dry-run 预览）
 node tools/indexnow-submit/index.mjs \
   --sitemap https://example.com/sitemap.xml \
   --key my-indexnow-key-1234 \
@@ -39,6 +42,18 @@ node tools/aiplan-cli/index.mjs claude --locale zh --limit 5
 
 # 运行单元测试（Node.js >= 20）
 npm test
+```
+
+### Windows PowerShell 示例
+
+```powershell
+# 检测官方端点
+$env:OPENAI_API_KEY="sk-..."
+node tools/llm-api-probe/index.mjs --preset openai --model gpt-4o-mini
+
+# 检测第三方中转
+$env:LLM_API_KEY="sk-..."
+node tools/llm-api-probe/index.mjs --base-url https://relay.example.com/v1 --model gpt-4o-mini --strict
 ```
 
 ## 演示截图
