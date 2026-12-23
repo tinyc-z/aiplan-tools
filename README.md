@@ -6,6 +6,10 @@ Open-source, zero-dependency developer CLI tools maintained by [AIPlan.info](htt
 
 Every tool in this repository runs on standard Node.js >= 20 with **zero third-party runtime dependencies**.
 
+<p align="center">
+  <img src="./docs/media/llm-api-probe-demo.gif" alt="llm-api-probe local demo" width="880" />
+</p>
+
 ## Included Tools
 
 | Tool | Description | Docs |
@@ -38,6 +42,16 @@ npm test
 ```
 
 ## Screenshots
+
+### `llm-api-probe` — Authentic vs Downgraded Relay (Illustrative Output)
+
+![llm-api-probe PASS vs FAIL comparison](./docs/media/llm-api-probe-report.png)
+
+### `aiplan-cli` — Live Terminal Pricing Lookup
+
+![aiplan-cli live pricing lookup](./docs/media/aiplan-cli-demo.png)
+
+### AIPlan.info Web Radar
 
 ![AIPlan.info Home](./docs/screenshots/aiplan-home.png)
 

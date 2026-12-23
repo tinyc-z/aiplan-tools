@@ -6,6 +6,10 @@
 
 主站核心爬虫与风控系统保持私有，所有通用、对开发者有益的效率工具都会持续开源到这里。
 
+<p align="center">
+  <img src="./docs/media/llm-api-probe-demo.gif" alt="llm-api-probe 本地直连防掺假演示动图" width="880" />
+</p>
+
 ## 当前工具列表
 
 | 工具 | 说明 | 文档 |
@@ -36,6 +40,20 @@ node tools/aiplan-cli/index.mjs claude --locale zh --limit 5
 # 运行单元测试（Node.js >= 20）
 npm test
 ```
+
+## 演示截图
+
+### `llm-api-probe` — 真通道 vs 掺假降智对比（示例输出）
+
+![llm-api-probe 真通道与降智中转对比截图](./docs/media/llm-api-probe-report.png)
+
+### `aiplan-cli` — 终端实时查价（线上真实返回）
+
+![aiplan-cli 实时查价截图](./docs/media/aiplan-cli-demo.png)
+
+### AIPlan.info 主站
+
+![AIPlan.info 首页](./docs/screenshots/aiplan-home.png)
 
 ## 后续路线图
 

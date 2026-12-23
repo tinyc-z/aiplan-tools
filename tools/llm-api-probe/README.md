@@ -2,10 +2,18 @@
 
 Local, zero-dependency CLI to verify LLM API endpoints (OpenAI- and Anthropic-compatible) directly from your own machine — **your API key never passes through any third-party server**.
 
+<p align="center">
+  <img src="../../docs/media/llm-api-probe-demo.gif" alt="llm-api-probe demo animation" width="880" />
+</p>
+
 Checks:
 1. **Streaming TTFT, TPS & Model Consistency**: Measures Time To First Token (TTFT), Tokens Per Second (TPS), and compares the requested model ID against the upstream reported model.
 2. **Structured Tool Calling**: Verifies whether the endpoint returns valid structured `tool_calls` (OpenAI) or `tool_use` (Anthropic) blocks instead of silently degrading.
 3. **Needle-in-a-Haystack Context (optional)**: Embeds a random verification code in an `N`-character prompt (`--context-chars`) to test whether long context is truly preserved.
+
+## Sample Comparison (Illustrative Output)
+
+![llm-api-probe PASS vs FAIL report comparison](../../docs/media/llm-api-probe-report.png)
 
 ## Quick Start
 
